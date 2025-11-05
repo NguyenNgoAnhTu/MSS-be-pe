@@ -1,0 +1,115 @@
+version: '3.8'
+
+services:
+  # PostgreSQL Database
+  postgres:
+    image: postgres:15-alpine
+    container_name: mss-postgres
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 12345
+      POSTGRES_DB: postgres
+    ports:
+      - "5432:5432"
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+      - ./init-db.sql:/docker-entrypoint-initdb.d/init-db.sql
+    networks:
+      - mss-network
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  # MSAccount Service
+  account-service:
+    build:
+      context: ./MSAccount_SE181559
+      dockerfile: Dockerfile
+    container_name: account-service
+    environment:
+      DB_HOST: postgres
+      DB_USER: postgres
+      DB_PASSWORD: 12345
+      SPRING_PROFILES_ACTIVE: docker
+    ports:
+      - "8081:8081"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - mss-network
+    restart: on-failure
+
+  # MSBrand Service
+  brand-service:
+    build:
+      context: ./MSBrand_SE181559
+      dockerfile: Dockerfile
+    container_name: brand-service
+    environment:
+      DB_HOST: postgres
+      DB_USER: postgres
+      DB_PASSWORD: 12345
+      SPRING_PROFILES_ACTIVE: docker
+    ports:
+      - "8082:8082"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    networks:
+      - mss-network
+    restart: on-failure
+
+  # MSBlindBox Service
+  blindbox-service:
+    build:
+      context: ./MSBlindBox_SE181559
+      dockerfile: Dockerfile
+    container_name: blindbox-service
+    environment:
+      DB_HOST: postgres
+      DB_USER: postgres
+      DB_PASSWORD: 12345
+      BRAND_SERVICE_URL: http://brand-service:8082/api/brands
+      SPRING_PROFILES_ACTIVE: docker
+    ports:
+      - "8083:8083"
+    depends_on:
+      postgres:
+        condition: service_healthy
+      brand-service:
+        condition: service_started
+    networks:
+      - mss-network
+    restart: on-failure
+
+  # API Gateway
+  api-gateway:
+    build:
+      context: ./APIGateway_SE181559
+      dockerfile: Dockerfile
+    container_name: api-gateway
+    environment:
+      ACCOUNT_SERVICE_URL: http://account-service:8081
+      BRAND_SERVICE_URL: http://brand-service:8082
+      BLINDBOX_SERVICE_URL: http://blindbox-service:8083
+      SPRING_PROFILES_ACTIVE: docker
+    ports:
+      - "8084:8084"
+    depends_on:
+      - account-service
+      - brand-service
+      - blindbox-service
+    networks:
+      - mss-network
+    restart: on-failure
+
+networks:
+  mss-network:
+    driver: bridge
+
+volumes:
+  postgres-data:
+    driver: local
